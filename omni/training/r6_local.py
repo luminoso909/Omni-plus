@@ -22,8 +22,8 @@ from omni.training.sft import load_checkpoint, save_checkpoint
 GROUPS = {"lora", "bridge", "talker", "audio_embedding", "audio_heads", "vision_proj", "audio_proj"}
 
 
-def read_grpo_settings(path: Path, root: Path) -> dict:
-    settings = r3_local.read_settings(path, root, allow_grpo=True)
+def read_grpo_settings(path: Path, root: Path, *, manifest: Path | None = None) -> dict:
+    settings = r3_local.read_settings(path, root, allow_grpo=True, manifest=manifest)
     validate_grpo(settings, root)
     return settings
 

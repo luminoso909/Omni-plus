@@ -1,0 +1,4 @@
+# 第二组 T2A。沿用第一组的数据、B0 权重、步数和评估方式。
+extends: t2a-fixed.yaml
+model:
+  bridge: {kind: weighted, layers: [13, 27]}

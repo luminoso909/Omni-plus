@@ -1,0 +1,2 @@
+fixed: {kind: fixed, layers: [13]}
+weighted: {kind: weighted, layers: [13, 27]}

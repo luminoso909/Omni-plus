@@ -1,0 +1,45 @@
+# 运行时用 --manifest 指定审计 JSONL。模型资产、缓存路径默认在仓库外。
+schema_version: 2
+data:
+  tasks: {t2a: 12}
+  seed: 42
+  max_length: 1200
+model:
+  kind: qwen3
+  config: configs/model/qwen_omni_r2.yaml
+training:
+  recipe: r4b
+  tasks: [t2a]
+  device: cpu
+  dtype: float32
+  seed: 42
+  threads: 4
+  steps: 10
+  batch_size: 1
+  accumulation_steps: 1
+  learning_rate: 0.0001
+  weight_decay: 0.01
+  scheduler: linear
+  warmup_steps: 0
+  stop_weight: 1.0
+  grad_clip: 1.0
+  eval_interval: 10
+  save_interval: 10
+  patience: 0
+  min_delta: 0.0
+  group_lrs: {}
+  sample_weights: {}
+  task_weights: {}
+  task_batch_sizes: {}
+  length_bucket_size: 4
+  gradient_checkpointing: false
+  allow_diagnostic_a2a: false
+  max_seconds: 0.0
+lora:
+  enabled: false
+  rank: 4
+  alpha: 8.0
+  targets: [q_proj, v_proj]
+  dropout: 0.0
+evaluation:
+  max_new_tokens: 128

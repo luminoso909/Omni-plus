@@ -1,0 +1,7 @@
+# I2T 文本监督，只训练 Vision Projector。
+extends: sft-base.yaml
+data:
+  tasks: {i2t: 12}
+training:
+  recipe: vision
+  tasks: [i2t]

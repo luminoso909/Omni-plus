@@ -9,7 +9,6 @@ from omni.data.prepare import content_hash
 from omni.data.r3_prepare import (
     file_hash,
     group_records,
-    inspect_data,
     load_prepared,
     select_records,
 )
@@ -67,18 +66,6 @@ def test_cache_rejects_version_and_tampering(tmp_path) -> None:
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="摘要不一致"):
         load_prepared(tmp_path, "train", contract)
-
-
-def test_dry_run_rejects_unbounded_tasks_before_any_asset_loading(tmp_path) -> None:
-    settings = dict(
-        data=dict(tasks=dict(t2a=1000, a2t=8, a2a=8, i2t=8), seed=42, max_length=1200), assets={}
-    )
-    with pytest.raises(ValueError, match="本地预算"):
-        inspect_data(settings, tmp_path)
-    settings["data"]["tasks"]["t2a"] = 8
-    settings["assets"] = dict(qwen_dir="missing", reference_root="missing")
-    with pytest.raises(FileNotFoundError):
-        inspect_data(settings, tmp_path)
 
 
 def test_derived_views_keep_original_media_group() -> None:

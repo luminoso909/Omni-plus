@@ -5,15 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "Omni-plus"
 version = "0.0.1"
-description = "Independent omni-modal reproduction and local SFT validation"
+description = "Qwen-based Omni model with speech generation and multimodal training"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "torch>=2.6,<3",
     "transformers>=4.57.6,<5",
     "huggingface-hub>=0.36.2,<1",
-    "datasets>=3,<5",
-    "pyarrow>=21",
     "numpy>=1.26,<3",
     "einops>=0.8,<1",
     "safetensors>=0.5,<1",
@@ -25,8 +23,6 @@ dependencies = [
 dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
 media = ["Pillow>=10,<14", "soundfile>=0.13,<1", "scipy>=1.14,<2"]
 encoders = ["funasr==1.4.17", "torchaudio>=2.6,<3"]
-plots = ["matplotlib>=3.9,<4"]
-data = ["thriftpy2>=0.5.2,<0.6", "requests>=2.32,<3"]
 
 [tool.setuptools.packages.find]
 include = ["omni", "omni.*"]

@@ -39,7 +39,7 @@ def prepare_fixture(config: dict, cache: Path) -> dict:
     (cache / "manifest.json").write_text(
         json.dumps(dict(contract=CONTRACT, files=files, selections=selections))
     )
-    values = r3_local.merge_settings(ROOT / "configs/v2/r6_joint_local.yaml")
+    values = r3_local.merge_settings(ROOT / "tests/configs/joint-grpo.yaml")
     config["grpo"] = values["grpo"]
     config["training"].update(
         steps=2,
@@ -354,7 +354,7 @@ def test_cli_and_reward_config_replacement():
     assert result.returncode == 0
     for name in ("grpo-smoke", "grpo-train", "grpo-resume", "grpo-evaluate", "grpo-profile"):
         assert name in result.stdout
-    audio = r3_local.merge_settings(ROOT / "configs/v2/r6_audio_h100.yaml")
+    audio = r3_local.merge_settings(ROOT / "configs/stages/grpo-audio.yaml")
     assert audio["grpo"]["reward"]["weights"] == {"asr_match": 1.0, "completeness": 0.1}
 
 

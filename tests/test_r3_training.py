@@ -17,6 +17,7 @@ from omni.models.model_omni_v2 import OmniPlusOmni
 from omni.models.thinker.qwen_backend import QwenBackend
 from omni.training.r3_local import (
     configure_parameters,
+    merge_settings,
     optimizer_state,
     parameter_digest,
     read_settings,
@@ -201,22 +202,34 @@ def test_reject_changed_freeze_policy(tmp_path: Path) -> None:
         load_checkpoint(tmp_path / "state.pt", model, optimizer, scaler)
 
 
-@pytest.mark.parametrize("error", ["typo", "lora", "budget", "recipe", "missing_weights"])
-def test_config_rejects_unsupported_or_missing_inputs(tmp_path: Path, error: str) -> None:
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        ("typo", "未知配置键"),
+        ("lora", "LoRA 仅在 joint"),
+        ("budget", "steps 必须为正整数"),
+        ("recipe", "未知训练 recipe"),
+        ("missing_weights", "config.json"),
+    ],
+)
+def test_config_rejects_unsupported_or_missing_inputs(
+    tmp_path: Path, error: str, message: str
+) -> None:
     root = Path(__file__).resolve().parents[1]
-    config = yaml.safe_load((root / "configs/v2/r3_local.yaml").read_text())
+    config = merge_settings(root / "tests/configs/tiny.yaml")
+    config["assets"]["qwen_dir"] = str(tmp_path)
     if error == "typo":
         config["training"]["learinng_rate"] = 1
     elif error == "lora":
         config["lora"]["enabled"] = True
     elif error == "budget":
-        config["training"]["steps"] = 11
+        config["training"]["steps"] = 0
     elif error == "recipe":
-        config["training"]["recipe"] = "projectors"
+        config["training"]["recipe"] = "unknown"
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(config))
-    with pytest.raises((ValueError, FileNotFoundError)):
-        read_settings(path, tmp_path)
+    with pytest.raises((ValueError, FileNotFoundError), match=message):
+        read_settings(path, root)
 
 
 if __name__ == "__main__":

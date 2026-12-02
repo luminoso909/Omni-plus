@@ -1,0 +1,7 @@
+# 复制到外部工作区的派生配置，并在其中填入三份完整 Checkpoint。
+extends: t2a-fixed.yaml
+model:
+  initialization:
+    components_checkpoint: null
+    audio_checkpoint: null
+    vision_checkpoint: null

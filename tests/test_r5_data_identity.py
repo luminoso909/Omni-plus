@@ -12,6 +12,7 @@ import yaml
 from test_r3_training import assert_nested_equal
 from test_r5_training import fixture_settings as fixture_settings
 
+from omni.data import sft_sources
 from omni.data.bridge_splits import check_bridge_splits
 from omni.data.r3_prepare import file_hash
 from omni.data.sft_sources import inspect_sources
@@ -23,25 +24,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-def audit_root(tmp_path: Path) -> Path:
+def audit_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    installed_version = sft_sources.importlib.metadata.version
+
+    def version(name: str) -> str:
+        return "fixture" if name == "funasr" else installed_version(name)
+
+    monkeypatch.setattr(sft_sources.importlib.metadata, "version", version)
     root = tmp_path / "audited-assets"
     shutil.copytree(ROOT / "omni", root / "omni", ignore=shutil.ignore_patterns("__pycache__"))
     (root / "configs").mkdir()
     qwen = root / "qwen"
     qwen.mkdir()
     (qwen / "tokenizer.json").write_text("fixture tokenizer")
-    (root / "configs/assets_v2.yaml").write_text(
-        yaml.safe_dump(
-            dict(
-                assets=dict(
-                    qwen3_1_7b=dict(
-                        revision="fixture",
-                        files={"tokenizer.json": {"sha256": file_hash(qwen / "tokenizer.json")}},
-                    )
-                )
-            )
-        )
-    )
     reference = {}
     for name, folder, weight in (
         ("sensevoice", "SenseVoiceSmall", "model.pt"),
@@ -51,10 +46,20 @@ def audit_root(tmp_path: Path) -> Path:
         path = root / "reference/model" / folder / weight
         path.parent.mkdir(parents=True)
         path.write_bytes(name.encode())
-        reference[name] = {"sha256": file_hash(path)}
-    manifest = root / "experiments/r2/20261108-cpu-fp32/manifest.json"
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text(json.dumps(dict(reference_assets=reference)))
+        reference[name] = {"directory": folder, "weight": weight, "sha256": file_hash(path)}
+    (root / "configs/assets_v2.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "assets": {
+                    "qwen3_1_7b": {
+                        "revision": "fixture",
+                        "files": {"tokenizer.json": {"sha256": file_hash(qwen / "tokenizer.json")}},
+                    },
+                    "media": reference,
+                }
+            }
+        )
+    )
     (root / "model.yaml").write_text("model: {}\n")
     return root
 

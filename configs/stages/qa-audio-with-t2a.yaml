@@ -1,0 +1,8 @@
+# 语音问答后测出朗读退化时，可选地加入 T2A 回放。
+extends: qa-audio.yaml
+data:
+  tasks: {a2a: 12, t2a: 12}
+training:
+  tasks: [a2a, t2a]
+  accumulation_steps: 3
+  sample_weights: {a2a: 2.0, t2a: 1.0}

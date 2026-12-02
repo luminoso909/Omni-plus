@@ -1,1 +1,1 @@
-"""Omni-plus P0 package placeholder; algorithms are not implemented."""
+"""基于 Qwen3 的文本、图像和语音模型。"""

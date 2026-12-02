@@ -20,6 +20,35 @@ TASKS = {"t2a", "i2t", "a2t", "a2a", "text"}
 MEDIA = ("image", "input_audio", "target_audio")
 
 
+def model_assets(root: Path, assets: dict) -> tuple[str, dict[str, str]]:
+    """核对加载所需的权重及分词器，记录冻结媒体模型的配置摘要。"""
+    lock = yaml.safe_load((root / "configs/assets_v2.yaml").read_text())["assets"]
+    qwen = lock["qwen3_1_7b"]
+    files = {}
+    for name, entry in qwen["files"].items():
+        if name in {".gitattributes", "LICENSE", "README.md"}:
+            continue
+        actual = file_hash(root / assets["qwen_dir"] / name)
+        if actual != entry["sha256"]:
+            raise ValueError(f"Qwen 资产版本不匹配：{name}")
+        files[f"qwen/{name}"] = actual
+
+    reference = root / assets["reference_root"] / "model"
+    for name, entry in lock["media"].items():
+        directory = reference / entry["directory"]
+        weight = entry["weight"]
+        if file_hash(directory / weight) != entry["sha256"]:
+            raise ValueError(f"{name} 权重与配置中的固定版本不一致。")
+        for path in sorted(directory.iterdir()):
+            if path.name.startswith(".") or not path.is_file():
+                continue
+            if path.name == weight:
+                files[f"{name}/{weight}"] = entry["sha256"]
+            elif path.suffix in {".json", ".yaml", ".txt"}:
+                files[f"{name}/{path.name}"] = file_hash(path)
+    return qwen["revision"], files
+
+
 def read_sources(path: Path, expected_sha256: str) -> list[dict]:
     """读取逐行审计记录；相对媒体路径从 JSONL 所在目录解析。"""
     if file_hash(path) != expected_sha256:
@@ -90,7 +119,7 @@ def read_sources(path: Path, expected_sha256: str) -> list[dict]:
 
 
 def inspect_sources(settings: dict, root: Path) -> dict:
-    """检查显式数据预算与固定资产；不读取旧 P4 数据，不创建编码器。"""
+    """读取审计清单并选样，同时绑定数据和冻结资产的版本。"""
     data, assets = settings["data"], settings["assets"]
     tasks = data["tasks"]
     if (
@@ -115,29 +144,7 @@ def inspect_sources(settings: dict, root: Path) -> dict:
         if row["group_id"] in groups:
             groups[row["group_id"]].update(row["media_ids"])
 
-    # 复用 R1/R2 固定的模型资产身份，不接受任意同名目录。
-    r2 = json.loads((root / "experiments/r2/20261108-cpu-fp32/manifest.json").read_text())
-    lock = yaml.safe_load((root / "configs/assets_v2.yaml").read_text())["assets"]["qwen3_1_7b"]
-    files = {}
-    for name, expected in lock["files"].items():
-        digest = file_hash(root / assets["qwen_dir"] / name)
-        if digest != expected["sha256"]:
-            raise ValueError(f"Qwen 资产版本不匹配：{name}")
-        files[f"qwen/{name}"] = digest
-    reference = root / assets["reference_root"] / "model"
-    for name, folder, weight in (
-        ("sensevoice", "SenseVoiceSmall", "model.pt"),
-        ("siglip", "siglip2-base-p32-256-ve", "model.safetensors"),
-        ("mimi", "mimi", "model.safetensors"),
-    ):
-        directory = reference / folder
-        if file_hash(directory / weight) != r2["reference_assets"][name]["sha256"]:
-            raise ValueError(f"{name} 权重与 R2 不一致。")
-        for path in sorted(directory.iterdir()):
-            if path.is_file() and (
-                path.name == weight or path.suffix in {".json", ".yaml", ".txt"}
-            ):
-                files[f"{name}/{path.name}"] = file_hash(path)
+    revision, files = model_assets(root, assets)
     return dict(
         schema_version=3,
         kind="audited_raw_media",
@@ -145,7 +152,7 @@ def inspect_sources(settings: dict, root: Path) -> dict:
         seed=data["seed"],
         max_length=data["max_length"],
         model=yaml.safe_load((root / settings["model"]["config"]).read_text())["model"],
-        qwen_revision=lock["revision"],
+        qwen_revision=revision,
         assets=files,
         manifest_sha256=data["audited_manifest_sha256"],
         records=chosen,
@@ -200,13 +207,14 @@ def encode_sample(row: dict, formatter: QwenOmniFormatter, speech, vision, codec
     return sample
 
 
-def prepare_sources(settings: dict, root: Path) -> dict:
-    """LJSpeech/AISHELL-3/MiniMind-O 等已审计记录共享同一个薄准备流程。"""
+def prepare_sources(settings: dict, root: Path, *, contract: dict | None = None) -> dict:
+    """将指定记录编码成缓存，可复用已读取并验证的数据清单。"""
     from transformers import AutoTokenizer, MimiModel
 
     from omni.models.encoders import SenseVoiceEncoder, SiglipEncoder
 
-    contract = inspect_sources(settings, root)
+    if contract is None:
+        contract = inspect_sources(settings, root)
     output = root / settings["data"]["cache_dir"]
     if output.exists():
         for split in SPLITS:

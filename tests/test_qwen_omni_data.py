@@ -2,6 +2,7 @@
 
 import pytest
 import torch
+from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import WhitespaceSplit
 from transformers import PreTrainedTokenizerFast
@@ -10,7 +11,6 @@ from omni.data import OmniCollator
 from omni.data.audio_alignment import restore_codes
 from omni.data.qwen_omni import QwenOmniFormatter
 from omni.models.config import OmniPlusConfig
-from tokenizers import Tokenizer
 
 
 @pytest.fixture

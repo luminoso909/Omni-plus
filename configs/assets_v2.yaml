@@ -1,9 +1,8 @@
-# R1 官方资产锁。相对路径从仓库根目录解析。
+# Qwen 初始化资产与三路冻结媒体模型的固定版本。
 schema_version: 1
 assets:
   qwen3_1_7b:
     repo_id: Qwen/Qwen3-1.7B
-    local_path: weights/qwen3-1.7b
     revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
     license: apache-2.0
     loader: transformers.Qwen3ForCausalLM
@@ -45,3 +44,22 @@ assets:
       vocab.json:
         bytes: 2776833
         sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910
+  media:
+    sensevoice:
+      repo_id: jingyaogong/SenseVoiceSmall
+      revision: 964f07d8f0e48309a5f37770ac9b5ed2cdca6b91
+      directory: SenseVoiceSmall
+      weight: model.pt
+      sha256: 218811976815c1673e1b852dc383d78987b229268f78e7ebd0a1fe67229c83dd
+    siglip:
+      repo_id: jingyaogong/siglip2-base-p32-256-ve
+      revision: 9465d1dc89db6bc6227c5b6b0e0ca9b940325d62
+      directory: siglip2-base-p32-256-ve
+      weight: model.safetensors
+      sha256: c1e9cc19ed6704b87353ee00b9ff5d6191886d741898339984364f789c62810d
+    mimi:
+      repo_id: jingyaogong/mimi
+      revision: b4e362bbfbba9444b162de486da40af6639e0b98
+      directory: mimi
+      weight: model.safetensors
+      sha256: 7542ee039d3025d5089cf227d21df64b6b8eff08fcd376a11a1fbd178dd9d3f5

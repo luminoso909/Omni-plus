@@ -136,4 +136,4 @@ Checkpoint 复用已有模型、Optimizer、Scaler、Scheduler、RNG 保存机�
 
 若整批 Policy 与 KL 梯度均为零，当前入口不执行 AdamW 更新、不推进策略版本，结果标为 `no_update` 并停止。非完整 Rollout 的诊断快照不能恢复；如果此前已在同一步号保存成功边界，则保留该完整快照，恢复后重新采样未完成批次。`no_update` 不能称为 Tiny 更新通过；正式长训是否跳过零梯度批及其游标策略留待 G6 明确。
 
-数学复核必须用独立期望值，包括上述优势、概率乘积、PPO 分段梯度、KL 解析梯度和长度归一化。关键计算用 float64 中央差分与 `gradcheck` 验证，模型流水线再用真实 Tiny HF Qwen 类检验采样与 teacher-forcing 重算、Cache、冻结及实际参数更新。最终测试结果由 `docs/stages/R6-local.md` 和 `docs/reviews/R6-L_FINAL_REVIEW.md` 据实际执行填写。
+数学复核必须用独立期望值，包括上述优势、概率乘积、PPO 分段梯度、KL 解析梯度和长度归一化。关键计算用 float64 中央差分与 `gradcheck` 验证，模型流水线再用真实 Tiny HF Qwen 类检验采样与 teacher-forcing 重算、Cache、冻结及实际参数更新。实验配置、训练范围与验收步骤见 [Omni++ 项目方案](Omni++项目方案.md)。

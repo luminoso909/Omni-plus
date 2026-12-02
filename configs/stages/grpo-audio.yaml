@@ -1,0 +1,27 @@
+# 先评审奖励，再填入所选 SFT 权重、谱系、同架构 Bridge 及 LoRA 配置。
+extends: sft-base.yaml
+training:
+  recipe: joint
+  learning_rate: 0.00001
+grpo:
+  schema_version: 1
+  mode: audio
+  group_size: 4
+  max_new_tokens: 128
+  temperature: 1.0
+  audio_temperature: 1.0
+  top_k: 0
+  top_p: 1.0
+  use_cache: true
+  clip: 0.2
+  kl_coef: 0.01
+  advantage_epsilon: 0.000001
+  normalization: sequence_mean
+  update_epochs: 1
+  trainable: [bridge, talker, audio_embedding, audio_heads]
+  policy: {source: sft, checkpoint: null, manifest: null, lineage: null}
+  reference: {source: policy_initial}
+  reward:
+    weights: {asr_match: 1.0, completeness: 0.1}
+  evaluation_split: validation
+  evaluation_prompts: 1

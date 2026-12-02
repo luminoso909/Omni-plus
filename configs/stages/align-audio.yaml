@@ -1,0 +1,7 @@
+# A2T 转写监督，只训练 Audio Projector。
+extends: sft-base.yaml
+data:
+  tasks: {a2t: 12}
+training:
+  recipe: audio
+  tasks: [a2t]

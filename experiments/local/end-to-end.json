@@ -1,0 +1,219 @@
+{
+  "date": "2026-11-25",
+  "scope": "本地 CPU 小样本连通性验证",
+  "environment": {
+    "device": "cpu",
+    "system": "Darwin",
+    "machine": "arm64",
+    "processor": "arm",
+    "python": "3.12.14",
+    "torch": "2.15.0",
+    "torch_threads": 2
+  },
+  "data": {
+    "audited_manifest_sha256": "7b746452cd510bb2c93849a5ce9793f976ce823120898197eab769d2cde71019",
+    "counts_by_split": {
+      "train": {
+        "a2a": 2,
+        "a2t": 2,
+        "i2t": 2,
+        "t2a": 2
+      },
+      "validation": {
+        "a2a": 1,
+        "a2t": 1,
+        "i2t": 1,
+        "t2a": 1
+      },
+      "test": {
+        "a2a": 1,
+        "a2t": 1,
+        "i2t": 1,
+        "t2a": 1
+      }
+    },
+    "note": "使用真实图像和录音。A2A 使用同一段语音作为输入和复述目标，仅用于覆盖管线。"
+  },
+  "native_qwen3_1_7b": {
+    "sft": {
+      "status": "passed",
+      "tasks": [
+        "t2a",
+        "i2t",
+        "a2t",
+        "a2a"
+      ],
+      "optimizer_updates": 1,
+      "frozen_parameters_unchanged": true,
+      "trainable_parameters_changed": true,
+      "checkpoint_sha256": "0d58d466569d7ef7812308b6cffa1e5d74080af869623f1619143c5ffe7fe281",
+      "train_loss": 10.403742551803589,
+      "validation_loss": 11.665801048278809,
+      "trainable_parameter_groups": [
+        "lora",
+        "vision_proj",
+        "audio_proj",
+        "bridge",
+        "talker",
+        "audio_embedding",
+        "audio_heads"
+      ]
+    },
+    "qwen_only": {
+      "status": "passed",
+      "response": "Paris."
+    },
+    "speech_generation": {
+      "status": "interrupted_on_cpu",
+      "note": "完整 Qwen 的连续解码运行耗时较长，本次 WAV 验收使用同训练接口的小模型加锁定的 Mimi。"
+    },
+    "multimodal_inference": {
+      "status": "passed",
+      "checkpoint_type": "adapter",
+      "inputs": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "generation_step_budget": 3,
+      "output": "response.txt",
+      "scope": "验证真实图片与录音经过推理入口，写出短文本。能力和正确率待正式评估。"
+    }
+  },
+  "small_model": {
+    "components": {
+      "t2a": {
+        "status": "passed",
+        "tasks": [
+          "t2a"
+        ],
+        "optimizer_updates": 1,
+        "frozen_parameters_unchanged": true,
+        "trainable_parameters_changed": true,
+        "checkpoint_sha256": "30c18266d0c5deab4a18c7009746d8f1fa30ef9476c72bb4994cc2267fd9f7f7"
+      },
+      "a2t": {
+        "status": "passed",
+        "tasks": [
+          "a2t"
+        ],
+        "optimizer_updates": 1,
+        "frozen_parameters_unchanged": true,
+        "trainable_parameters_changed": true,
+        "checkpoint_sha256": "37411137395a2aa57c10edf43dba43b7338d2ff5c4568b041927a25f6149b633"
+      },
+      "i2t": {
+        "status": "passed",
+        "tasks": [
+          "i2t"
+        ],
+        "optimizer_updates": 1,
+        "frozen_parameters_unchanged": true,
+        "trainable_parameters_changed": true,
+        "checkpoint_sha256": "c471d705461a0c866468f1cfedc0dd8b221750de8b4a0872ac9c5715cac9fb78"
+      }
+    },
+    "b0": {
+      "status": "assembled",
+      "step": 0,
+      "checkpoint_sha256": "bd676678bc553d74872300d5bbbb44f6f10edebd97396480569ac68a0a9d6542"
+    },
+    "bridge_fixed": {
+      "status": "passed",
+      "tasks": [
+        "t2a"
+      ],
+      "optimizer_updates": 1,
+      "frozen_parameters_unchanged": true,
+      "trainable_parameters_changed": true,
+      "checkpoint_sha256": "1b9b3d395c379ed53e8466ca7dbeef6347d1b134d3316d8d801a2463792eebae"
+    },
+    "bridge_weighted": {
+      "status": "passed",
+      "tasks": [
+        "t2a"
+      ],
+      "optimizer_updates": 1,
+      "frozen_parameters_unchanged": true,
+      "trainable_parameters_changed": true,
+      "checkpoint_sha256": "63dc3943cc0d45d6cb07ec3b3d909896975246faaf4aeb57882ae9e4ab9e908c",
+      "layer_weight_gradient_max_abs": 0.00022319957497529685
+    },
+    "audio_grpo": {
+      "policy": "bridge-weighted",
+      "group_size": 4,
+      "reward": "audio_value",
+      "update": {
+        "status": "passed",
+        "start_step": 0,
+        "step": 1,
+        "policy_version": 1,
+        "optimizer_updated": true,
+        "reward_std": 0.023177145048975945,
+        "frozen_parameters_unchanged": true,
+        "checkpoint_sha256": "b1274eab293203a71e6bf320ec5b0563b58aaebe4797169d8f9c844815a3a82b"
+      },
+      "resume": {
+        "status": "passed",
+        "start_step": 1,
+        "step": 2,
+        "policy_version": 2,
+        "optimizer_updated": true,
+        "reward_std": 0.013346655294299126,
+        "frozen_parameters_unchanged": true,
+        "checkpoint_sha256": "8e19e6a686da0e37b39fe3de6df1827715b071a1c75ea814fee71e867704753a"
+      },
+      "reference_unchanged_after_resume": true,
+      "evaluation": {
+        "split": "validation",
+        "prompt_count": 1,
+        "initial_policy": "evaluated",
+        "after_resume": "evaluated",
+        "same_seed": true
+      }
+    },
+    "bridge_demo": {
+      "status": "generated",
+      "decoder": "Mimi",
+      "sample_rate": 24000,
+      "channels": 1,
+      "audio_samples": 107520,
+      "codec_frames": 56,
+      "reached_generation_budget": true,
+      "wav_sha256": "9bb7131743b7eb7356d742df5cb125bf615df35d571611cafb2da1e7de6d9341"
+    }
+  },
+  "entry_points": [
+    "python scripts/run_experiment.py prepare",
+    "python scripts/run_experiment.py smoke",
+    "python scripts/run_experiment.py train",
+    "python scripts/assemble_baseline.py",
+    "python scripts/run_experiment.py grpo-smoke",
+    "python scripts/run_experiment.py grpo-resume",
+    "python scripts/run_experiment.py grpo-evaluate",
+    "python -m omni",
+    "python scripts/run_experiment.py demo"
+  ],
+  "notes": [
+    "Audio GRPO 使用声码诊断奖励核对更新和恢复。正式 ASR 一致性奖励及语音质量需在正式数据上核验。",
+    "完整 checkpoint、原始媒体、缓存和生成结果位于仓库外部的临时工作区。"
+  ],
+  "checks": {
+    "pytest": {
+      "passed": 382
+    },
+    "ruff_lint": "passed",
+    "ruff_format": "passed",
+    "dependency_lock": "passed",
+    "cli_fixture_text_and_wav_from_checkpoint_and_adapter": "passed"
+  },
+  "mimi_and_asr_roundtrip": {
+    "status": "passed",
+    "sample_rate": 24000,
+    "codebooks": 8,
+    "frames": 46,
+    "original_vs_reconstructed_cer": 0.0,
+    "reward_from_consistency_formula": 1.0,
+    "scope": "单条原录音经 Mimi 重建后，与同一转写器直接读取原录音的结果对照"
+  }
+}

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def settings(cache: Path, recipe: str = "joint") -> dict:
-    values = r3_local.merge_settings(ROOT / "configs/v2/r4d_local.yaml")
+    values = r3_local.merge_settings(ROOT / "tests/configs/joint-sft.yaml")
     values["data"]["cache_dir"] = str(cache)
     values["training"].update(threads=1, recipe=recipe)
     return values

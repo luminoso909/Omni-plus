@@ -1,4 +1,4 @@
-"""R3–R5 共用配置、数据调度和 SFT 入口；单步训练及完整恢复沿用 P4。"""
+"""SFT 配置、任务采样、训练与评估。"""
 
 import hashlib
 import json
@@ -17,13 +17,16 @@ import yaml
 from torch import nn
 from transformers import Qwen3Config, Qwen3ForCausalLM
 
+from omni.assets import media_root, qwen_dir, workspace_dir
 from omni.data.omni_dataset import OmniCollator
 from omni.models.bridge import bridge_spec
 from omni.models.config import OmniPlusConfig
 from omni.models.model_omni_v2 import OmniPlusOmni
-from omni.models.thinker.qwen_backend import QwenBackend
+from omni.models.thinker.qwen_backend import QwenBackend, load_qwen
 from omni.training.run_source import check_source_root, digest, source_identity
 from omni.training.sft import load_checkpoint, save_checkpoint, train_step
+
+DOCUMENTATION_ASSETS = {"qwen/.gitattributes", "qwen/LICENSE", "qwen/README.md"}
 
 
 def merge_settings(path: Path, parents: tuple[Path, ...] = ()) -> dict:
@@ -61,14 +64,51 @@ def merge_settings(path: Path, parents: tuple[Path, ...] = ()) -> dict:
     return merge(base, values)
 
 
-def read_settings(path: Path, root: Path, *, allow_grpo: bool = False) -> dict:
+def resolve_data_paths(settings: dict, root: Path) -> None:
+    """为新配置补齐外部资产路径和按数据选择区分的临时缓存路径。"""
+    assets = settings.setdefault("assets", {})
+    assets.setdefault("qwen_dir", str(qwen_dir()))
+    assets.setdefault("reference_root", str(media_root()))
+
+    data = settings["data"]
+    if "cache_dir" in data:
+        return
+    selection = {
+        "manifest": data.get("audited_manifest_sha256"),
+        "tasks": data["tasks"],
+        "seed": data["seed"],
+        "max_length": data["max_length"],
+        "model": digest(root / settings["model"]["config"]),
+    }
+    name = hashlib.sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()[:16]
+    data["cache_dir"] = str(workspace_dir() / "cache" / name)
+
+
+def read_settings(
+    path: Path, root: Path, *, allow_grpo: bool = False, manifest: Path | None = None
+) -> dict:
     settings = merge_settings(path)
-    version = settings.get("schema_version")
+    if manifest is not None:
+        manifest = manifest.resolve()
+        settings["data"].update(
+            audited_manifest=str(manifest),
+            audited_manifest_sha256=digest(manifest),
+        )
+    if settings.get("schema_version") != 2:
+        raise ValueError("训练配置需要 schema_version: 2。")
+
     allowed = {
-        "root": {"schema_version", "assets", "data", "model", "training", "lora"},
+        "root": {"schema_version", "assets", "data", "model", "training", "lora", "evaluation"},
         "assets": {"qwen_dir", "reference_root"},
-        "data": {"sources_manifest", "source_dir", "cache_dir", "seed", "tasks", "max_length"},
-        "model": {"kind", "config", "tiny"},
+        "data": {
+            "audited_manifest",
+            "audited_manifest_sha256",
+            "cache_dir",
+            "seed",
+            "tasks",
+            "max_length",
+        },
+        "model": {"kind", "config", "tiny", "initialization", "bridge"},
         "training": {
             "recipe",
             "tasks",
@@ -85,16 +125,6 @@ def read_settings(path: Path, root: Path, *, allow_grpo: bool = False) -> dict:
             "warmup_steps",
             "stop_weight",
             "grad_clip",
-        },
-        "lora": {"enabled"},
-    }
-    if allow_grpo:
-        allowed["root"].add("grpo")
-    if version == 2:
-        allowed["root"] |= {"evaluation"}
-        allowed["data"] |= {"audited_manifest", "audited_manifest_sha256"}
-        allowed["model"] |= {"initialization", "bridge"}
-        allowed["training"] |= {
             "eval_interval",
             "save_interval",
             "patience",
@@ -107,10 +137,14 @@ def read_settings(path: Path, root: Path, *, allow_grpo: bool = False) -> dict:
             "gradient_checkpointing",
             "allow_diagnostic_a2a",
             "max_seconds",
-        }
-        allowed["lora"] |= {"rank", "alpha", "targets", "dropout"}
-        allowed["evaluation"] = {"max_new_tokens", "asr_dir", "benchmark"}
-        settings.setdefault("evaluation", {})
+        },
+        "lora": {"enabled", "rank", "alpha", "targets", "dropout"},
+        "evaluation": {"max_new_tokens", "asr_dir", "benchmark"},
+    }
+    if allow_grpo:
+        allowed["root"].add("grpo")
+    settings.setdefault("assets", {})
+    settings.setdefault("evaluation", {})
     for name, keys in allowed.items():
         section = settings if name == "root" else settings[name]
         if not isinstance(section, dict) or set(section) - keys:
@@ -126,17 +160,9 @@ def read_settings(path: Path, root: Path, *, allow_grpo: bool = False) -> dict:
     if set(settings["model"].get("tiny", {})) - tiny_keys:
         raise ValueError("未知 tiny 模型配置键。")
     training = settings["training"]
-    if version not in {1, 2}:
-        raise ValueError("需要 schema_version: 1 或 2。")
     if settings["model"]["kind"] not in {"tiny", "qwen3"}:
         raise ValueError("model.kind 仅支持 tiny 或 qwen3。")
-    if version == 1 and settings.get("lora", {}).get("enabled", False):
-        raise ValueError("LoRA 仅预留配置；完整实现和验收在 R4-L。")
-    recipes = (
-        {"r4a", "projectors"}
-        if version == 1
-        else {"r4a", "r4b", "projectors", "vision", "audio", "joint"}
-    )
+    recipes = {"r4a", "r4b", "projectors", "vision", "audio", "joint"}
     if training["recipe"] not in recipes:
         raise ValueError("未知训练 recipe。")
     if training["device"] not in {"cpu", "mps", "cuda"}:
@@ -146,8 +172,6 @@ def read_settings(path: Path, root: Path, *, allow_grpo: bool = False) -> dict:
     for key in ("steps", "batch_size", "accumulation_steps", "threads"):
         if type(training[key]) is not int or training[key] <= 0:
             raise ValueError(f"training.{key} 必须为正整数。")
-    if version == 1 and training["steps"] > 10:
-        raise ValueError("R3-L smoke 最多 10 步；100-step Profile 属于后续授权。")
     for key in ("learning_rate", "grad_clip"):
         if not math.isfinite(training[key]) or training[key] <= 0:
             raise ValueError(f"training.{key} 必须为有限正数。")
@@ -163,8 +187,8 @@ def read_settings(path: Path, root: Path, *, allow_grpo: bool = False) -> dict:
     if training["recipe"] == "projectors" and "t2a" in training["tasks"]:
         raise ValueError("Projector 验证需要 I2T、A2T 或 A2A 输入模态。")
 
-    if version == 2:
-        validate_r4(settings, root)
+    validate_r4(settings, root)
+    resolve_data_paths(settings, root)
 
     # 模型路径始终指向现成资产，tiny 也不能悄悄换用 MiniMind tokenizer。
     model_dir = root / settings["assets"]["qwen_dir"]
@@ -271,23 +295,17 @@ def validate_r4(settings: dict, root: Path) -> None:
 
 
 def data_contract(settings: dict, root: Path) -> dict:
-    if settings["data"].get("audited_manifest"):
-        from omni.data.sft_sources import inspect_sources
+    from omni.data.sft_sources import inspect_sources
 
-        return inspect_sources(settings, root)
-    from omni.data.r3_prepare import inspect_data
-
-    return inspect_data(settings, root)
+    if not settings["data"].get("audited_manifest"):
+        raise ValueError("请在 data.audited_manifest 配置审计 JSONL 路径。")
+    return inspect_sources(settings, root)
 
 
 def prepare(settings: dict, root: Path) -> dict:
-    if settings["data"].get("audited_manifest"):
-        from omni.data.sft_sources import prepare_sources
+    from omni.data.sft_sources import prepare_sources
 
-        return prepare_sources(settings, root)
-    from omni.data.r3_prepare import prepare_data
-
-    return prepare_data(settings, root)
+    return prepare_sources(settings, root, contract=data_contract(settings, root))
 
 
 def model_config(settings: dict, root: Path) -> tuple[OmniPlusConfig, Qwen3Config]:
@@ -346,15 +364,7 @@ def build_model(settings: dict, root: Path, *, meta: bool = False) -> OmniPlusOm
         if settings["model"]["kind"] == "tiny":
             thinker = Qwen3ForCausalLM(native)
         else:
-            thinker, loading = Qwen3ForCausalLM.from_pretrained(
-                root / settings["assets"]["qwen_dir"],
-                local_files_only=True,
-                dtype=torch.float32,
-                use_safetensors=True,
-                output_loading_info=True,
-            )
-            if any(loading.values()):
-                raise ValueError(f"Qwen 权重未严格加载：{loading}")
+            thinker = load_qwen(root / settings["assets"]["qwen_dir"])
         model = OmniPlusOmni(QwenBackend(thinker), config)
     from omni.training.adapters import inject_lora
 
@@ -440,16 +450,21 @@ def read_bridge_base(settings: dict, root: Path, contract: dict, source_sha: dic
     if not initial.get("bridge_base_checkpoint"):
         return None
     manifest = json.loads((root / initial["bridge_base_manifest"]).read_text())
-    if manifest.get("checkpoint_sha256") != source_sha["bridge_base_checkpoint"]:
+    recorded_checkpoints = {
+        manifest.get("checkpoint_sha256"),
+        manifest.get("best_checkpoint_sha256"),
+    }
+    if source_sha["bridge_base_checkpoint"] not in recorded_checkpoints:
         raise ValueError("Bridge 热启动 Checkpoint 与来源 Manifest 的 SHA-256 不一致。")
 
-    # macOS 复制到 Linux 时，AppleDouble 侧车文件可能不存在。
-    def asset_hashes(assets: dict) -> dict:
-        return {name: sha for name, sha in assets.items() if not Path(name).name.startswith("._")}
-
-    if manifest.get("asset_identity") != adapter_identity(settings, contract) or asset_hashes(
-        manifest.get("data_contract", {}).get("assets", {})
-    ) != asset_hashes(contract["assets"]):
+    source_assets = manifest.get("asset_identity", {})
+    source_adapter = source_assets | {
+        "qwen_assets": runtime_asset_hashes(source_assets.get("qwen_assets", {}))
+    }
+    source_files = manifest.get("data_contract", {}).get("assets", {})
+    if source_adapter != adapter_identity(settings, contract) or runtime_asset_hashes(
+        source_files
+    ) != runtime_asset_hashes(contract["assets"]):
         raise ValueError("Bridge 热启动的 Qwen、Tokenizer 或媒体资产身份不一致。")
 
     payload = torch.load(
@@ -574,20 +589,18 @@ def parameter_digest(model: nn.Module, *, frozen: bool) -> str:
 
 def optimizer_state(model: nn.Module, settings: dict) -> tuple:
     training = settings["training"]
-    params = [param for param in model.parameters() if param.requires_grad]
-    if settings.get("schema_version") == 2:
-        groups = {}
-        for name, param in model.named_parameters():
-            if param.requires_grad:
-                groups.setdefault(parameter_group(name), []).append(param)
-        params = [
-            dict(
-                params=values,
-                name=name,
-                lr=training["group_lrs"].get(name, training["learning_rate"]),
-            )
-            for name, values in groups.items()
-        ]
+    groups = {}
+    for name, param in model.named_parameters():
+        if param.requires_grad:
+            groups.setdefault(parameter_group(name), []).append(param)
+    params = [
+        dict(
+            params=values,
+            name=name,
+            lr=training.get("group_lrs", {}).get(name, training["learning_rate"]),
+        )
+        for name, values in groups.items()
+    ]
     optimizer = torch.optim.AdamW(
         params,
         lr=training["learning_rate"],
@@ -632,12 +645,23 @@ def run_identity(settings: dict, root: Path) -> dict:
     )
 
 
+def runtime_asset_hashes(assets: dict) -> dict:
+    """从旧运行清单移除许可证、说明文件和 macOS 文件附带元数据。"""
+    return {
+        name: checksum
+        for name, checksum in assets.items()
+        if name not in DOCUMENTATION_ASSETS and not Path(name).name.startswith("._")
+    }
+
+
 def adapter_identity(settings: dict, contract: dict) -> dict:
     """独立 Adapter 绑定基座与 tokenizer；tiny 还绑定随机基座的构造 seed。"""
     return dict(
         qwen_revision=contract["qwen_revision"],
         qwen_assets={
-            name: value for name, value in contract["assets"].items() if name.startswith("qwen/")
+            name: value
+            for name, value in runtime_asset_hashes(contract["assets"]).items()
+            if name.startswith("qwen/")
         },
         model_kind=settings["model"]["kind"],
         tiny=settings["model"].get("tiny") if settings["model"]["kind"] == "tiny" else None,
@@ -714,7 +738,7 @@ def check_device(training: dict) -> None:
 
 
 def check_task_semantics(settings: dict, manifest: dict) -> None:
-    if "a2a" not in settings["training"]["tasks"] or settings["schema_version"] == 1:
+    if "a2a" not in settings["training"]["tasks"]:
         return
     if settings["training"]["allow_diagnostic_a2a"]:
         return
@@ -745,9 +769,7 @@ def inspect_sft_run(
     split = (options["split"] if options else "validation") if evaluation else "train"
     directory = root / settings["data"]["cache_dir"]
     samples = load_prepared(directory, split, contract)
-    required = [split] + (
-        ["validation"] if not evaluation and settings["schema_version"] == 2 else []
-    )
+    required = [split] if evaluation else ["train", "validation"]
     for name in required:
         rows = samples if name == split else load_prepared(directory, name, contract)
         if set(settings["training"]["tasks"]) - {row["task"] for row in rows}:
@@ -905,7 +927,6 @@ def smoke(
     from omni.training.adapters import export_adapter
 
     training = settings["training"]
-    modern = settings["schema_version"] == 2
     device = training["device"]
     check_device(training)
     target = training["steps"] if steps is None else steps
@@ -920,7 +941,7 @@ def smoke(
     contract = data_contract(settings, root)
     cache_dir = root / settings["data"]["cache_dir"]
     samples = load_prepared(cache_dir, "train", contract)
-    validation = load_prepared(cache_dir, "validation", contract) if modern else []
+    validation = load_prepared(cache_dir, "validation", contract)
     manifest = json.loads((cache_dir / "manifest.json").read_text())
     check_task_semantics(settings, manifest)
     identity = run_identity(settings, root)
@@ -945,8 +966,7 @@ def smoke(
     groups = configure_parameters(model, training["recipe"])
     optimizer, scheduler, scaler, dtype = optimizer_state(model, settings)
     progress = dict(step=0, epoch=0, cursor=0, identity=identity)
-    if modern:
-        progress.update(best_loss=float("inf"), bad_evaluations=0, best_step=None, evaluations=[])
+    progress.update(best_loss=float("inf"), bad_evaluations=0, best_step=None, evaluations=[])
     if resume:
         progress = load_checkpoint(resume, model, optimizer, scaler)
         scheduler.load_state_dict(progress["scheduler"])
@@ -965,26 +985,13 @@ def smoke(
     stop_reason = "step_budget"
     # 固定训练探针用于观察过拟合；不把不同随机 batch 的 Loss 当作下降证据。
     probe = [next(row for row in chosen if row["task"] == task) for task in training["tasks"]]
-    initial_probe = task_evaluation(model, probe, training) if modern else None
+    initial_probe = task_evaluation(model, probe, training)
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
         torch.cuda.synchronize()
     loop_started = time.perf_counter()
     while progress["step"] < target:
-        if modern:
-            batches, tasks = next_batches(chosen, progress, training, collate)
-        else:
-            batches, tasks = [], None
-            for _ in range(training["accumulation_steps"]):
-                if progress["cursor"] >= len(chosen):
-                    progress["epoch"], progress["cursor"] = progress["epoch"] + 1, 0
-                order = torch.randperm(
-                    len(chosen), generator=torch.Generator().manual_seed(seed + progress["epoch"])
-                ).tolist()
-                start = progress["cursor"]
-                indices = order[start : start + training["batch_size"]]
-                batches.append(collate([chosen[index] for index in indices]))
-                progress["cursor"] += len(indices)
+        batches, tasks = next_batches(chosen, progress, training, collate)
         metrics = train_step(
             model,
             batches,
@@ -1022,7 +1029,7 @@ def smoke(
         print(json.dumps(row), flush=True)
 
         # 验证与最佳状态都在 optimizer 边界；恢复沿用 patience 和调度器进度。
-        if modern and progress["step"] % training["eval_interval"] == 0:
+        if progress["step"] % training["eval_interval"] == 0:
             scores = task_evaluation(model, validation, training)
             if not math.isfinite(scores["total"]):
                 raise RuntimeError("验证 Loss 非有限。")
@@ -1036,16 +1043,15 @@ def smoke(
                 )
             else:
                 progress["bad_evaluations"] += 1
-        if modern and progress["step"] % training["save_interval"] == 0:
+        if progress["step"] % training["save_interval"] == 0:
             save_checkpoint(
                 run_dir / f"step-{progress['step']:06d}.pt", model, optimizer, scaler, progress
             )
-        if modern and training["patience"] and progress["bad_evaluations"] >= training["patience"]:
+        if training["patience"] and progress["bad_evaluations"] >= training["patience"]:
             stop_reason = "early_stopping"
             break
         if (
-            modern
-            and training["max_seconds"]
+            training["max_seconds"]
             and time.perf_counter() - loop_started >= training["max_seconds"]
         ):
             stop_reason = "time_budget"
@@ -1112,18 +1118,24 @@ def smoke(
             model_config_sha256=identity["model_config_sha256"],
             hardware=hardware_info(device),
         )
-    if modern:
-        result.update(
-            initial_train_probe=initial_probe,
-            final_train_probe=task_evaluation(model, probe, training),
-            validation=task_evaluation(model, validation, training),
-            evaluations=progress["evaluations"],
-            best_step=progress["best_step"],
-            best_validation_loss=progress["best_loss"] if progress["best_step"] else None,
-        )
-        export_adapter(run_dir / "adapter.pt", model, adapter_identity(settings, contract))
-        result["adapter"] = str(run_dir / "adapter.pt")
-        loss_curve(run_dir / "loss.svg", rows, progress["evaluations"])
+    result.update(
+        initial_train_probe=initial_probe,
+        final_train_probe=task_evaluation(model, probe, training),
+        validation=task_evaluation(model, validation, training),
+        evaluations=progress["evaluations"],
+        best_step=progress["best_step"],
+        best_validation_loss=progress["best_loss"] if progress["best_step"] else None,
+    )
+    if progress["best_step"] is not None:
+        best_name = f"best-{progress['best_step']:06d}.pt"
+        best = run_dir / best_name
+        if not best.is_file() and resume is not None:
+            best = resume.parent / best_name
+        if best.is_file():
+            result.update(best_checkpoint=str(best), best_checkpoint_sha256=digest(best))
+    export_adapter(run_dir / "adapter.pt", model, adapter_identity(settings, contract))
+    result["adapter"] = str(run_dir / "adapter.pt")
+    loss_curve(run_dir / "loss.svg", rows, progress["evaluations"])
     if device == "cuda":
         result["cuda"] = dict(
             device=torch.cuda.get_device_name(),

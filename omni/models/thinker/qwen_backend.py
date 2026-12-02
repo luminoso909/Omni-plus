@@ -1,13 +1,29 @@
 """由调用方注入已加载的官方 Qwen3，复用原生前向、词表投影和 Cache。"""
 
 from contextlib import ExitStack
+from pathlib import Path
 from threading import get_ident
 
+import torch
 from torch import Tensor, nn
 from transformers import Qwen3ForCausalLM
 from transformers.cache_utils import Cache
 
 from .backend import BackboneOutput
+
+
+def load_qwen(path: Path) -> Qwen3ForCausalLM:
+    """加载一份完整的本地 Qwen3，供训练和独立推理共用。"""
+    model, loading = Qwen3ForCausalLM.from_pretrained(
+        path,
+        local_files_only=True,
+        dtype=torch.float32,
+        use_safetensors=True,
+        output_loading_info=True,
+    )
+    if any(loading.values()):
+        raise ValueError(f"Qwen 权重未严格加载：{loading}")
+    return model.eval()
 
 
 class QwenBackend(nn.Module):

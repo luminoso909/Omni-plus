@@ -100,6 +100,11 @@ def export_adapter(path: Path, model: nn.Module, identity: dict) -> None:
 def load_adapter(path: Path, model: nn.Module, identity: dict) -> None:
     """验证身份及完整键/shape/dtype 后再写入；不能把推理 Adapter 当作训练 Resume。"""
     payload = torch.load(path, map_location="cpu", weights_only=True)
+    apply_adapter(payload, model, identity)
+
+
+def apply_adapter(payload: dict, model: nn.Module, identity: dict) -> None:
+    """将已读取的推理 Adapter 加到与它匹配的模型。"""
     if payload["metadata"] != _metadata(model, identity):
         raise ValueError("Adapter 基础模型、配置、tokenizer 或 LoRA 身份不一致。")
     expected, values = _adapter_state(model), payload["state"]

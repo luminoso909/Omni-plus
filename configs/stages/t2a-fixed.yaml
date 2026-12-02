@@ -1,0 +1,4 @@
+# 第一组 T2A。在派生配置中指定 B0 热启动和训练预算。
+extends: sft-base.yaml
+model:
+  bridge: {kind: fixed, layers: [13]}

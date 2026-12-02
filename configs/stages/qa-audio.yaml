@@ -1,0 +1,16 @@
+# 审计 QA A2A 单任务监督。默认打开 LoRA，多模态语音组件一并更新。
+extends: sft-base.yaml
+data:
+  tasks: {a2a: 12}
+model:
+  initialization:
+    # 填入对应分支的完整 T2A checkpoint，并沿用该分支的 Bridge。投影需要另行覆盖时再填。
+    components_checkpoint: null
+    audio_checkpoint: null
+    vision_checkpoint: null
+training:
+  recipe: joint
+  tasks: [a2a]
+  group_lrs: {lora: 0.00002}
+lora:
+  enabled: true
